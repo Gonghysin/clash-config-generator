@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clash 配置生成器</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    h1 {
+      text-align: center;
+      margin-bottom: 30px;
+      color: #00d4ff;
+    }
+    .card {
+      background: #16213e;
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+    .card h2 {
+      color: #00d4ff;
+      margin-bottom: 16px;
+      font-size: 18px;
+      border-bottom: 1px solid #333;
+      padding-bottom: 10px;
+    }
+    .form-group {
+      margin-bottom: 16px;
+    }
+    label {
+      display: block;
+      margin-bottom: 6px;
+      color: #aaa;
+      font-size: 14px;
+    }
+    input {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #333;
+      border-radius: 8px;
+      background: #0f0f23;
+      color: #fff;
+      font-size: 14px;
+    }
+    input:focus {
+      outline: none;
+      border-color: #00d4ff;
+    }
+    .hint {
+      font-size: 12px;
+      color: #666;
+      margin-top: 4px;
+    }
+    .btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 10px;
+      transition: all 0.3s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #00d4ff, #007bff);
+      color: #fff;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 15px rgba(0,212,255,0.4);
+    }
+    .btn-secondary {
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: #fff;
+    }
+    .btn-secondary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 15px rgba(102,126,234,0.4);
+    }
+    .preview {
+      background: #0f0f23;
+      border-radius: 8px;
+      padding: 16px;
+      margin-top: 16px;
+      max-height: 400px;
+      overflow-y: auto;
+      font-family: "Monaco", "Menlo", monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      display: none;
+    }
+    .preview.show {
+      display: block;
+    }
+    .proxy-info {
+      background: #1e3a5f;
+      padding: 12px;
+      border-radius: 8px;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    .proxy-info span {
+      color: #00d4ff;
+    }
+    .info-box {
+      background: #1e3a5f;
+      padding: 12px;
+      border-radius: 8px;
+      margin-top: 16px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #aaa;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Clash 配置生成器</h1>
+
+    <div class="card">
+      <h2>代理节点信息</h2>
+      <div class="form-group">
+        <label>中转代理节点</label>
+        <input type="text" id="relayNode" placeholder="格式: direct.miyaip.online:8001:qxdxwaxzcw:ortmitymouqmoop">
+        <div class="hint">格式: 服务器:端口:用户名:密码</div>
+      </div>
+      <div class="form-group">
+        <label>原始代理节点 (落地节点)</label>
+        <input type="text" id="originNode" placeholder="格式: 165.254.139.110:8022:qxdxwaxzcw:ortmitymouqmoop">
+        <div class="hint">格式: 服务器:端口:用户名:密码</div>
+      </div>
+      <div id="proxyPreview" class="proxy-info" style="display:none"></div>
+      <button class="btn btn-primary" onclick="generateConfig()">生成 Clash 配置</button>
+      <div id="configPreview" class="preview"></div>
+      <button id="downloadConfigBtn" class="btn btn-secondary" style="display:none;margin-top:10px" onclick="downloadConfig()">下载 config.yaml</button>
+
+      <div class="info-box">
+        <b>说明：</b><br>
+        - AI 服务规则已内嵌到配置中（ChatGPT、Claude、Gemini、Grok、Perplexity 等）<br>
+        - 🤖 AI 服务 组优先选择原始落地节点<br>
+        - 所有规则使用远程 rule-providers（MRS 格式）<br>
+        - 导入 Clash Verge 后会自动下载规则文件
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let generatedConfig = '';
+
+    function parseProxyNode(input) {
+      const parts = input.trim().split(':');
+      if (parts.length !== 4) {
+        return null;
+      }
+      return {
+        server: parts[0],
+        port: parseInt(parts[1]),
+        username: parts[2],
+        password: parts[3]
+      };
+    }
+
+    function showProxyPreview() {
+      const relay = parseProxyNode(document.getElementById('relayNode').value);
+      const origin = parseProxyNode(document.getElementById('originNode').value);
+      const preview = document.getElementById('proxyPreview');
+
+      if (!relay && !origin) {
+        preview.style.display = 'none';
+        return;
+      }
+
+      let html = '';
+      if (relay) {
+        html += `<b>中转节点:</b> <span>${relay.server}:${relay.port}</span> (用户: ${relay.username})<br>`;
+      }
+      if (origin) {
+        html += `<b>落地节点:</b> <span>${origin.server}:${origin.port}</span> (用户: ${origin.username})`;
+      }
+      preview.innerHTML = html;
+      preview.style.display = 'block';
+    }
+
+    document.getElementById('relayNode').addEventListener('input', showProxyPreview);
+    document.getElementById('originNode').addEventListener('input', showProxyPreview);
+
+    function generateConfig() {
+      const relay = parseProxyNode(document.getElementById('relayNode').value);
+      const origin = parseProxyNode(document.getElementById('originNode').value);
+
+      if (!relay && !origin) {
+        alert('请至少输入一个代理节点信息');
+        return;
+      }
+
+      const originName = origin ? `原始代理ip（落地节点）` : '原始代理ip';
+      const relayName = relay ? '中转代理ip' : '中转代理ip';
+
+      let proxies = [];
+      if (origin) {
+        proxies.push(`  - {name: "${originName}", type: socks5, server: ${origin.server}, port: ${origin.port}, username: ${origin.username}, password: ${origin.password}, udp: true, dialer-proxy: "🇺🇸 美国中转"}`);
+      }
+      if (relay) {
+        proxies.push(`  - {name: "${relayName}", type: socks5, server: ${relay.server}, port: ${relay.port}, username: ${relay.username}, password: ${relay.password}, udp: true}`);
+      }
+
+      const proxyNames = [originName, relayName].filter(Boolean);
+      const aiProxy = originName;
+
+      const aiGroup = '🤖 AI 服务';
+      const aiRules = `  # > AI 服务规则
+  - DOMAIN-SUFFIX,chat.com,${aiGroup}
+  - DOMAIN-SUFFIX,chatgpt.com,${aiGroup}
+  - DOMAIN-SUFFIX,livekit.cloud,${aiGroup}
+  - DOMAIN-SUFFIX,oaistatic.com,${aiGroup}
+  - DOMAIN-SUFFIX,oaiusercontent.com,${aiGroup}
+  - DOMAIN-SUFFIX,openai.com,${aiGroup}
+  - DOMAIN-SUFFIX,sora.com,${aiGroup}
+  - DOMAIN,api.statsig.com,${aiGroup}
+  - DOMAIN,api-iam.intercom.io,${aiGroup}
+  - DOMAIN,chat.openai.com.cdn.cloudflare.net,${aiGroup}
+  - DOMAIN,o33249.ingest.sentry.io,${aiGroup}
+  - DOMAIN,openai-api.arkoselabs.com,${aiGroup}
+  - DOMAIN,openaiapi-site.azureedge.net,${aiGroup}
+  - DOMAIN,openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net,${aiGroup}
+  - DOMAIN,openaicomproductionae4b.blob.core.windows.net,${aiGroup}
+  - DOMAIN,production-openaicom-storage.azureedge.net,${aiGroup}
+  - DOMAIN-SUFFIX,client-api.arkoselabs.com,${aiGroup}
+  - DOMAIN-KEYWORD,openaiapi,${aiGroup}
+  - DOMAIN-KEYWORD,openaicom,${aiGroup}
+  - IP-CIDR,24.199.123.28/32,${aiGroup},no-resolve
+  - IP-CIDR,64.23.132.171/32,${aiGroup},no-resolve
+  # Apple Intelligence
+  - DOMAIN-SUFFIX,gateway.icloud.com,${aiGroup}
+  - DOMAIN-SUFFIX,apps.mzstatic.com,${aiGroup}
+  - DOMAIN-SUFFIX,smoot.apple.com,${aiGroup}
+  - DOMAIN,gspe1-ssl.ls.apple.com,${aiGroup}
+  - DOMAIN,apple-relay.apple.com,${aiGroup}
+  - DOMAIN,apple-relay.cloudflare.com,${aiGroup}
+  - DOMAIN,apple-relay.fastly-edge.com,${aiGroup}
+  - DOMAIN,apple-relay.akamaized.net,${aiGroup}
+  - DOMAIN,apple-relay.mask.apple-dns.net,${aiGroup}
+  - DOMAIN,cp4.cloudflare.com,${aiGroup}
+  - DOMAIN,guzzoni.apple.com,${aiGroup}
+  # Claude
+  - DOMAIN,servd-anthropic-website.b-cdn.net,${aiGroup}
+  - DOMAIN-SUFFIX,claude.ai,${aiGroup}
+  - DOMAIN-SUFFIX,anthropic.com,${aiGroup}
+  - DOMAIN-SUFFIX,claude.com,${aiGroup}
+  - DOMAIN-SUFFIX,claudeusercontent.com,${aiGroup}
+  - DOMAIN-SUFFIX,claudemcpclient.com,${aiGroup}
+  - DOMAIN-KEYWORD,claude,${aiGroup}
+  - DOMAIN-KEYWORD,anthropic,${aiGroup}
+  # Microsoft Copilot
+  - DOMAIN,copilot.microsoft.com,${aiGroup}
+  - DOMAIN,sydney.bing.com,${aiGroup}
+  - DOMAIN,www.bing.com,${aiGroup}
+  - DOMAIN-SUFFIX,githubcopilot.com,${aiGroup}
+  # Google AI
+  - DOMAIN-SUFFIX,generativeai.google,${aiGroup}
+  - DOMAIN-SUFFIX,makersuite.google.com,${aiGroup}
+  - DOMAIN,aistudio.google.com,${aiGroup}
+  - DOMAIN,alkalicore-pa.clients6.google.com,${aiGroup}
+  - DOMAIN,alkalimakersuite-pa.clients6.google.com,${aiGroup}
+  - DOMAIN,antigravity.google,${aiGroup}
+  - DOMAIN,antigravity-unleash.goog,${aiGroup}
+  - DOMAIN-SUFFIX,deepmind.com,${aiGroup}
+  - DOMAIN-SUFFIX,deepmind.google,${aiGroup}
+  - DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,${aiGroup}
+  - DOMAIN-SUFFIX,geller-pa.googleapis.com,${aiGroup}
+  - DOMAIN-SUFFIX,generativelanguage.googleapis.com,${aiGroup}
+  - DOMAIN,ai.google.dev,${aiGroup}
+  - DOMAIN,bard.google.com,${aiGroup}
+  - DOMAIN,gemini.google.com,${aiGroup}
+  - DOMAIN-KEYWORD,notebooklm.google,${aiGroup}
+  - DOMAIN-KEYWORD,labs.google,${aiGroup}
+  # Grok
+  - DOMAIN-SUFFIX,grok.com,${aiGroup}
+  - DOMAIN-SUFFIX,x.ai,${aiGroup}
+  # OpenRouter
+  - DOMAIN-SUFFIX,openrouter.ai,${aiGroup}
+  # Perplexity
+  - DOMAIN-SUFFIX,perplexity.ai,${aiGroup}
+  - DOMAIN-SUFFIX,pplx.ai,${aiGroup}
+  - DOMAIN,pplx-res.cloudinary.com,${aiGroup}`;
+
+      generatedConfig = `mixed-port: 7897
+allow-lan: true
+mode: rule
+log-level: info
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: strict
+dns:
+  enable: true
+  listen: "127.0.0.1:5335"
+  use-system-hosts: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  default-nameserver: [180.76.76.76, 182.254.118.118, 8.8.8.8, 180.184.2.2]
+  nameserver: [180.76.76.76, 119.29.29.29, 180.184.1.1, 223.5.5.5, 8.8.8.8, "https://223.6.6.6/dns-query#h3=true", "https://dns.alidns.com/dns-query", "https://cloudflare-dns.com/dns-query", "https://doh.pub/dns-query"]
+  fallback: ["https://000000.dns.nextdns.io/dns-query#h3=true", "https://dns.alidns.com/dns-query", "https://doh.pub/dns-query", "https://public.dns.iij.jp/dns-query", "https://101.101.101.101/dns-query", "https://208.67.220.220/dns-query", "tls://8.8.4.4", "tls://1.0.0.1:853", "https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"]
+  fallback-filter: {geoip: true, ipcidr: [240.0.0.0/4, 0.0.0.0/32, 127.0.0.1/32], domain: ["+.google.com", "+.facebook.com", "+.twitter.com", "+.youtube.com", "+.xn--ngstr-lra8j.com", "+.google.cn", "+.googleapis.cn", "+.googleapis.com", "+.gvt1.com"]}
+  fake-ip-filter: ["*.lan", "stun.*.*.*", "stun.*.*", time.windows.com, time.nist.gov, time.apple.com, time.asia.apple.com, "*.ntp.org.cn", "*.openwrt.pool.ntp.org", time1.cloud.tencent.com, time.ustc.edu.cn, pool.ntp.org, ntp.ubuntu.com, ntp.aliyun.com, ntp1.aliyun.com, ntp2.aliyun.com, ntp3.aliyun.com, ntp4.aliyun.com, ntp5.aliyun.com, ntp6.aliyun.com, ntp7.aliyun.com, time1.aliyun.com, time2.aliyun.com, time3.aliyun.com, time4.aliyun.com, time5.aliyun.com, time6.aliyun.com, time7.aliyun.com, "*.time.edu.cn", time1.apple.com, time2.apple.com, time3.apple.com, time4.apple.com, time5.apple.com, time6.apple.com, time7.apple.com, time1.google.com, time2.google.com, time3.google.com, time4.google.com, music.163.com, "*.music.163.com", "*.126.net", musicapi.taihe.com, music.taihe.com, songsearch.kugou.com, trackercdn.kugou.com, "*.kuwo.cn", api-jooxtt.sanook.com, api.joox.com, joox.com, y.qq.com, "*.y.qq.com", streamoc.music.tc.qq.com, mobileoc.music.tc.qq.com, isure.stream.qqmusic.qq.com, dl.stream.qqmusic.qq.com, aqqmusic.tc.qq.com, amobile.music.tc.qq.com, "*.xiami.com", "*.music.migu.cn", music.migu.cn, "*.msftconnecttest.com", "*.msftncsi.com", localhost.ptlogin2.qq.com, "*.*.*.srv.nintendo.net", "*.*.stun.playstation.net", "xbox.*.*.microsoft.com", "*.ipv6.microsoft.com", "*.*.xboxlive.com", speedtest.cros.wr.pvp.net]
+profile:
+  store-selected: true
+  store-fake-ip: false
+sniffer:
+  enable: true
+  parse-pure-ip: true
+  sniff:
+    HTTP: {ports: [80, 8080-8880], override-destination: true}
+    QUIC: {ports: [443, 8443]}
+    TLS: {ports: [443, 8443]}
+geodata-mode: true
+geo-auto-update: true
+geodata-loader: standard
+geo-update-interval: 24
+geox-url:
+  geoip: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
+  geosite: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
+  mmdb: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb
+  asn: https://github.com/xishang0128/geoip/releases/download/latest/GeoLite2-ASN.mmdb
+proxies:
+${proxies.join('\n')}
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "⚡ 自动选择"
+    type: url-test
+    proxies: [${proxyNames.join(', ')}]
+    url: "https://www.gstatic.com/generate_204"
+    interval: 300
+    lazy: false
+  - name: "🇺🇸 美国中转"
+    type: select
+    proxies: [${relayName}]
+  - name: "🛑 广告拦截"
+    type: select
+    proxies: [REJECT, DIRECT, "🚀 节点选择"]
+  - name: "🤖 AI 服务"
+    type: select
+    proxies: [${aiProxy}, "🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "📹 油管视频"
+    type: select
+    proxies: ["🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "🔍 谷歌服务"
+    type: select
+    proxies: ["🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "Ⓜ️ 微软服务"
+    type: select
+    proxies: ["🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "🍏 苹果服务"
+    type: select
+    proxies: ["🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "📲 电报消息"
+    type: select
+    proxies: ["🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "🐱 代码托管"
+    type: select
+    proxies: ["🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "🏠 私有网络"
+    type: select
+    proxies: [DIRECT, REJECT, "🚀 节点选择", "⚡ 自动选择", ${proxyNames.join(', ')}]
+  - name: "🔒 国内服务"
+    type: select
+    proxies: [DIRECT, REJECT, "🚀 节点选择", "⚡ 自动选择", ${proxyNames.join(', ')}]
+  - name: "🌍 非中国"
+    type: select
+    proxies: ["🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+  - name: "🐟 漏网之鱼"
+    type: select
+    proxies: ["🚀 节点选择", "⚡ 自动选择", DIRECT, REJECT, ${proxyNames.join(', ')}]
+rule-providers:
+  category-ads-all: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-ads-all.mrs", path: ./ruleset/category-ads-all.mrs, interval: 86400, format: mrs}
+  private: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/private.mrs", path: ./ruleset/private.mrs, interval: 86400, format: mrs}
+  private-ip: {type: http, behavior: ipcidr, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/private.mrs", path: ./ruleset/private-ip.mrs, interval: 86400, format: mrs}
+  geolocation-cn: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/geolocation-cn.mrs", path: ./ruleset/geolocation-cn.mrs, interval: 86400, format: mrs}
+  cn-ip: {type: http, behavior: ipcidr, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/cn.mrs", path: ./ruleset/cn-ip.mrs, interval: 86400, format: mrs}
+  geolocation-!cn: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/geolocation-!cn.mrs", path: "./ruleset/geolocation-!cn.mrs", interval: 86400, format: mrs}
+  youtube: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/youtube.mrs", path: ./ruleset/youtube.mrs, interval: 86400, format: mrs}
+  google: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/google.mrs", path: ./ruleset/google.mrs, interval: 86400, format: mrs}
+  google-ip: {type: http, behavior: ipcidr, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/google.mrs", path: ./ruleset/google-ip.mrs, interval: 86400, format: mrs}
+  microsoft: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/microsoft.mrs", path: ./ruleset/microsoft.mrs, interval: 86400, format: mrs}
+  onedrive: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/onedrive.mrs", path: ./ruleset/onedrive.mrs, interval: 86400, format: mrs}
+  apple: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/apple.mrs", path: ./ruleset/apple.mrs, interval: 86400, format: mrs}
+  icloud: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/icloud.mrs", path: ./ruleset/icloud.mrs, interval: 86400, format: mrs}
+  telegram: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/telegram.mrs", path: ./ruleset/telegram.mrs, interval: 86400, format: mrs}
+  telegram-ip: {type: http, behavior: ipcidr, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/telegram.mrs", path: ./ruleset/telegram-ip.mrs, interval: 86400, format: mrs}
+  github: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/github.mrs", path: ./ruleset/github.mrs, interval: 86400, format: mrs}
+  gitlab: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/gitlab.mrs", path: ./ruleset/gitlab.mrs, interval: 86400, format: mrs}
+  atlassian: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/atlassian.mrs", path: ./ruleset/atlassian.mrs, interval: 86400, format: mrs}
+  cn: {type: http, behavior: domain, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/cn.mrs", path: ./ruleset/cn.mrs, interval: 86400, format: mrs}
+rules:
+  - RULE-SET,category-ads-all,🛑 广告拦截
+  - RULE-SET,youtube,📹 油管视频
+  - RULE-SET,google,🔍 谷歌服务
+  - RULE-SET,google-ip,🔍 谷歌服务,no-resolve
+  - RULE-SET,private,🏠 私有网络
+  - RULE-SET,private-ip,🏠 私有网络,no-resolve
+  - RULE-SET,telegram,📲 电报消息
+  - RULE-SET,telegram-ip,📲 电报消息,no-resolve
+  - RULE-SET,github,🐱 代码托管
+  - RULE-SET,gitlab,🐱 代码托管
+  - RULE-SET,atlassian,🐱 代码托管
+  - RULE-SET,microsoft,Ⓜ️ 微软服务
+  - RULE-SET,onedrive,Ⓜ️ 微软服务
+  - RULE-SET,apple,🍏 苹果服务
+  - RULE-SET,icloud,🍏 苹果服务
+  - RULE-SET,geolocation-cn,🔒 国内服务
+  - RULE-SET,cn-ip,🔒 国内服务,no-resolve
+  - RULE-SET,cn,🔒 国内服务
+  - RULE-SET,geolocation-!cn,🌍 非中国
+${aiRules}
+  - MATCH,🐟 漏网之鱼`;
+
+      const preview = document.getElementById('configPreview');
+      preview.textContent = generatedConfig;
+      preview.classList.add('show');
+      document.getElementById('downloadConfigBtn').style.display = 'block';
+    }
+
+    function downloadConfig() {
+      if (!generatedConfig) {
+        alert('请先生成配置');
+        return;
+      }
+      const blob = new Blob([generatedConfig], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'config.yaml';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
